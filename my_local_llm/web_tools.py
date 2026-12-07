@@ -30,7 +30,7 @@ def web_search(query: str) -> str:
         return f"Web search failed: {type(exc).__name__}: {exc}"
     if not results:
         return "No web results found."
-    return "\\n\\n".join(f"Title: {r.get('title','')}\\nURL: {r.get('href','')}\\nSnippet: {r.get('body','')}" for r in results)
+    return "\n\n".join(f"Title: {r.get('title','')}\nURL: {r.get('href','')}\nSnippet: {r.get('body','')}" for r in results)
 
 def fetch_webpage(url: str) -> str:
     """Fetch and extract readable text from a public HTTP or HTTPS webpage."""
