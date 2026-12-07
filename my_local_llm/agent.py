@@ -1,7 +1,10 @@
 import json
 import re
 from ollama import Client
-from .config import OLLAMA_HOST, OLLAMA_MODEL, MAX_TOOL_ROUNDS
+from .config import (
+    OLLAMA_HOST, OLLAMA_MODEL, OLLAMA_NUM_CTX, MAX_TOOL_ROUNDS,
+    MAX_HISTORY_MESSAGES, MAX_HISTORY_TOKENS,
+)
 from .retrieval import search_local, read_file, resolve_allowed
 from .web_tools import web_search, fetch_webpage
 
@@ -44,15 +47,44 @@ WEB_INTENT = re.compile(
     re.IGNORECASE,
 )
 
+def _trim_history(history: list[dict] | None) -> list[dict]:
+    """Keep the newest conversation messages within a conservative token budget.
+
+    Ollama does not expose the model tokenizer through this app, so estimate
+    four characters per token. The estimate intentionally leaves most of the
+    context window for the system prompt, current request, retrieved content,
+    tool results, and generated answer.
+    """
+    if not history or MAX_HISTORY_MESSAGES <= 0 or MAX_HISTORY_TOKENS <= 0:
+        return []
+
+    selected = []
+    remaining = MAX_HISTORY_TOKENS
+    for item in reversed(history[-MAX_HISTORY_MESSAGES:]):
+        if not isinstance(item, dict):
+            continue
+        role, content = item.get("role"), item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            continue
+        allowed_chars = remaining * 4
+        if allowed_chars <= 0:
+            break
+        # If the newest message alone exceeds the remaining budget, retain
+        # its tail, which is usually the most recent conversational context.
+        content = content[-allowed_chars:]
+        estimated_tokens = max(1, (len(content) + 3) // 4)
+        selected.append({"role": role, "content": content})
+        remaining -= estimated_tokens
+    return list(reversed(selected))
+
+
 class LocalAgent:
     def __init__(self):
         self.client = Client(host=OLLAMA_HOST)
 
     def chat(self, prompt: str, history: list[dict] | None = None) -> dict:
         messages = [{"role": "system", "content": SYSTEM}]
-        for item in (history or [])[-20:]:
-            if item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str):
-                messages.append({"role": item["role"], "content": item["content"]})
+        messages.extend(_trim_history(history))
         messages.append({"role": "user", "content": prompt})
         trace = []
 
@@ -81,7 +113,7 @@ class LocalAgent:
                 messages=messages,
                 tools=TOOLS,
                 stream=False,
-                options={"temperature": 0.2},
+                options={"temperature": 0.2, "num_ctx": OLLAMA_NUM_CTX},
             )
             msg = response.message
             messages.append(msg)
