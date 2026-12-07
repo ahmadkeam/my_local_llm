@@ -10,7 +10,8 @@ A lightweight Python package that runs a browser chat UI and REST API around a l
 - REST API: `POST /api/chat`
 - Health endpoints: `GET /health` and `GET /api/health`
 - Direct internet-search diagnostic: `GET /api/web-search?q=...`
-- Ollama Python SDK tool-calling loop
+- Ollama Python SDK tool-calling loop with a configurable context window (32K default for LFM3-VL-2B)
+- Recent conversation history is trimmed to a configurable token budget so it does not crowd out the current request
 - Deterministic web search for prompts that ask for latest/current/recent/today/online/internet information. This avoids relying only on the model deciding to emit a tool call.
 - Public webpage text extraction
 - Local file listing, reading, and keyword-ranked chunk retrieval
@@ -28,7 +29,7 @@ ollama pull lfm3-vl:latest
 ollama list
 ```
 
-If your installed model tag is different, set `OLLAMA_MODEL` in `.env` to the exact name shown by `ollama list`. Ollama tool-calling behavior varies by model template and Ollama version. This app pre-runs web search for explicit freshness requests, so internet retrieval does not depend solely on the model returning a tool call.
+If your installed model tag is different, set `OLLAMA_MODEL` in `.env` to the exact name shown by `ollama list`. LFM3-VL-2B supports a 128K-token context window; this app requests 32K by default through `OLLAMA_NUM_CTX`. Increase it to `65536` or `131072` if your available RAM/VRAM can handle the larger KV cache. The model/runtime may impose additional limits. `MAX_HISTORY_TOKENS` (default 8192) and `MAX_HISTORY_MESSAGES` bound how much prior chat is sent on each request. Token budgeting is estimated from text length because the app does not load the model tokenizer. Ollama tool-calling behavior varies by model template and Ollama version. This app pre-runs web search for explicit freshness requests, so internet retrieval does not depend solely on the model returning a tool call.
 
 ## Install or update
 
@@ -67,6 +68,9 @@ Edit `.env` and list only the directories the assistant is allowed to read. Use 
 ```dotenv
 OLLAMA_HOST=http://127.0.0.1:11434
 OLLAMA_MODEL=lfm3-vl:latest
+OLLAMA_NUM_CTX=32768
+MAX_HISTORY_MESSAGES=20
+MAX_HISTORY_TOKENS=8192
 LOCAL_ALLOWED_DIRS=/home/your-user/Documents,/home/your-user/projects
 HOST=127.0.0.1
 PORT=8000
@@ -157,6 +161,7 @@ Local retrieval is lightweight keyword-ranked chunk matching, not embeddings or 
 - **`GET /favicon.ico 404`:** current main returns HTTP 204 for this browser request; restart after updating.
 - **Chat returns 200 but no fresh information:** inspect `tool_trace` in the JSON response. For a direct provider test, use `/api/web-search?q=latest%20Python%20release`.
 - **Model unavailable:** run `ollama list`, then make sure `OLLAMA_MODEL` matches the installed model tag exactly.
+- **Context still feels short or Ollama runs out of memory:** check `/health` for the requested `context_window`; raise `OLLAMA_NUM_CTX` gradually (for example, 32768 to 65536) and restart the app. Larger windows use more RAM/VRAM. Adjust `MAX_HISTORY_TOKENS` if you want more or less prior conversation included.
 - **Changes don't appear:** stop the old Uvicorn process, update the checkout, reactivate with `source_venv`, run `pip install -e .`, and restart `my-local-llm`.
 
 ## Security
