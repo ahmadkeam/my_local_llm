@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Local LLM</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10131a;color:#e8edf5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center}
+main{width:min(900px,100%);padding:24px;display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #303746;padding-bottom:16px}
+h1{font-size:1.25rem;margin:0}.muted{color:#9ba8ba;font-size:.85rem}
+#status{font-size:.8rem;color:#a9d5a9}
+#chat{flex:1;overflow:auto;padding:20px 0;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:88%;padding:13px 16px;border-radius:14px;white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:#254c79}.assistant{align-self:flex-start;background:#202735;border:1px solid #303b4d}
+form{display:flex;gap:10px;border-top:1px solid #303746;padding-top:16px}
+textarea{flex:1;resize:vertical;min-height:54px;max-height:180px;background:#1a202b;color:#fff;border:1px solid #3a4658;border-radius:10px;padding:13px;font:inherit}
+button{background:#4386cf;color:white;border:0;border-radius:10px;padding:0 20px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}.hint{padding-top:10px}
+details{font-size:.8rem;color:#9ba8ba}
+</style></head>
+<body><main>
+<header><div><h1>My Local LLM</h1><div class="muted">Ollama · local files · web search</div></div><span id="status">Checking Ollama…</span></header>
+<section id="chat" aria-live="polite"><div class="msg assistant">Hi! Ask me a question. I can search the web and configured local directories.</div></section>
+<form id="form"><textarea id="prompt" placeholder="Ask something… (Enter to send, Shift+Enter for newline)" required></textarea><button id="send">Send</button></form>
+<div class="muted hint">Runs on your machine. Only directories in LOCAL_ALLOWED_DIRS are accessible.</div>
+</main>
+<script>
+const chat=document.querySelector('#chat'),form=document.querySelector('#form'),input=document.querySelector('#prompt'),send=document.querySelector('#send');
+const history=[];
+function bubble(role,text){const el=document.createElement('div');el.className='msg '+role;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
+async function health(){try{const r=await fetch('/api/health'),d=await r.json();document.querySelector('#status').textContent=d.status==='ok'?(d.model_available?'● '+d.model:'Model not pulled: '+d.model):'Ollama unavailable'}catch{document.querySelector('#status').textContent='API unavailable'}}
+health();
+form.addEventListener('submit',async e=>{e.preventDefault();const prompt=input.value.trim();if(!prompt)return;bubble('user',prompt);input.value='';send.disabled=true;const pending=bubble('assistant','Thinking…');
+try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,history})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Request failed');pending.textContent=d.response||'(No response)';history.push({role:'user',content:prompt},{role:'assistant',content:d.response||''});if(d.tool_trace?.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Tools used ('+d.tool_trace.length+')';details.appendChild(summary);d.tool_trace.forEach(t=>{const p=document.createElement('p');p.textContent=t.tool+' — '+JSON.stringify(t.arguments);details.appendChild(p)});chat.appendChild(details)}}catch(err){pending.textContent='Error: '+err.message}finally{send.disabled=false;input.focus();chat.scrollTop=chat.scrollHeight}});
+input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
+</script></body></html>
