@@ -1,111 +1,177 @@
 # My Local LLM
 
-A small Python package that runs a browser chat UI and REST API over a local Ollama model. The agent can call tools for public-web search, webpage extraction, and retrieval from explicitly allowlisted local folders.
+A lightweight Python package that runs a browser chat UI and REST API around a local Ollama model. The assistant can search the public internet, extract webpage text, and retrieve content from explicitly allowlisted local folders.
 
-**Default model:** `lfm3-vl:latest`
+**Default Ollama model:** `lfm3-vl:latest`
 
 ## Features
-- Browser chat at `http://127.0.0.1:8000`
-- FastAPI endpoints: `POST /api/chat` and `GET /api/health`
+
+- Browser chat UI at `http://127.0.0.1:8000`
+- REST API: `POST /api/chat`
+- Health endpoints: `GET /health` and `GET /api/health`
+- Direct internet-search diagnostic: `GET /api/web-search?q=...`
 - Ollama Python SDK tool-calling loop
-- DuckDuckGo web search and public webpage extraction
+- Deterministic web search for prompts that ask for latest/current/recent/today/online/internet information. This avoids relying only on the model deciding to emit a tool call.
+- Public webpage text extraction
 - Local file listing, reading, and keyword-ranked chunk retrieval
-- TXT, Markdown, source code, JSON/YAML, CSV, PDF and DOCX support
-- Filesystem allowlist; no shell-execution tool
+- TXT, Markdown, source code, JSON/YAML, CSV, PDF, and DOCX support
+- Filesystem allowlist; no shell, write-file, or delete-file tool
 
 ## Prerequisites
+
 - Python 3.10+
 - Ollama installed and running
-- Model available in Ollama:
+- The model pulled locally:
 
 ```bash
 ollama pull lfm3-vl:latest
 ollama list
 ```
 
-If the model tag differs in your Ollama installation, set `OLLAMA_MODEL` in `.env` to the exact installed name. Tool calling depends on the installed Ollama version and model template; validate it with your exact model build.
+If your installed model tag is different, set `OLLAMA_MODEL` in `.env` to the exact name shown by `ollama list`. Ollama tool-calling behavior varies by model template and Ollama version. This app pre-runs web search for explicit freshness requests, so internet retrieval does not depend solely on the model returning a tool call.
 
-## Install
+## Install or update
+
+### Fresh clone
 
 ```bash
-git clone -b feat/local-ollama-rag-agent https://github.com/ahmadkeam/my_local_llm.git
+git clone https://github.com/ahmadkeam/my_local_llm.git
 cd my_local_llm
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\\Scripts\\activate
+source_venv
 pip install -e .
 cp .env.example .env
 ```
 
-Edit `.env` and set `LOCAL_ALLOWED_DIRS` to directories you explicitly want the assistant to read. Use absolute paths. An empty value disables local-file access.
+### Existing checkout
+
+```bash
+cd /path/to/my_local_llm
+git switch main
+git pull --ff-only origin main
+source_venv
+pip install -e .
+```
+
+This project uses your existing `source_venv` shell alias (which activates `~/venv/bin/activate`). It does not create a project-local `.venv`.
+
+If the alias is not available in the current shell, activate the same environment directly:
+
+```bash
+source ~/venv/bin/activate
+```
+
+## Configure local folders
+
+Edit `.env` and list only the directories the assistant is allowed to read. Use absolute paths.
 
 ```dotenv
 OLLAMA_HOST=http://127.0.0.1:11434
 OLLAMA_MODEL=lfm3-vl:latest
-LOCAL_ALLOWED_DIRS=/home/alex/Documents,/home/alex/projects
+LOCAL_ALLOWED_DIRS=/home/your-user/Documents,/home/your-user/projects
 HOST=127.0.0.1
 PORT=8000
+MAX_TOOL_ROUNDS=6
+MAX_FILE_BYTES=1000000
+MAX_SEARCH_RESULTS=5
 ```
+
+An empty `LOCAL_ALLOWED_DIRS` disables local-file access. Do not add your entire home directory or system root unless you intend to grant broad read access.
 
 ## Run
 
-Ensure Ollama is running, then:
+Make sure Ollama is running, then start the API:
 
 ```bash
+source_venv
 my-local-llm
 ```
 
-Or:
+Alternatively:
 
 ```bash
+source_venv
 uvicorn my_local_llm.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000. API docs are at http://127.0.0.1:8000/docs.
+Open **http://127.0.0.1:8000**. Interactive API documentation is at **http://127.0.0.1:8000/docs**.
 
-Check status:
+## Verify internet search
+
+First check the app and Ollama:
 
 ```bash
-curl http://127.0.0.1:8000/api/health
+curl http://127.0.0.1:8000/health
 ```
+
+Then test the internet search provider directly:
+
+```bash
+curl --get --data-urlencode 'q=latest Python release' http://127.0.0.1:8000/api/web-search
+```
+
+A successful response contains a `results` field with search-result titles, URLs, and snippets. If this endpoint returns HTTP 502, the issue is internet access, DNS, or the DuckDuckGo search provider from the machine running this app—not the model's tool-calling decision. Check that the machine can access the internet and inspect the returned error.
+
+Prompts containing terms such as `latest`, `current`, `today`, `recent`, `news`, `online`, `internet`, or `search the web` trigger a direct search before the model is asked to compose the answer. The API response's `tool_trace` shows whether `web_search` ran and whether it succeeded. You can also explicitly ask: “Search the internet for the latest …”.
 
 ## REST API
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/chat \\
-  -H 'Content-Type: application/json' \\
-  -d '{"prompt":"Search the web for the latest Python release and summarize it."}'
+curl -X POST http://127.0.0.1:8000/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Search the internet for the latest Python release and summarize it."}'
 ```
 
-The JSON response includes `response`, `model`, and a `tool_trace` array. Conversation history can be sent as `history: [{"role":"user","content":"..."},{"role":"assistant","content":"..."}]`.
+The response includes:
 
-## Tools
+- `response`: the assistant's answer
+- `model`: the configured Ollama model
+- `tool_trace`: tools called, arguments, status, and a short result preview
+
+Conversation history may be passed as an array of user/assistant messages:
+
+```json
+{
+  "prompt": "How does that affect my project?",
+  "history": [
+    {"role": "user", "content": "Summarize the latest Python release."},
+    {"role": "assistant", "content": "…"}
+  ]
+}
+```
+
+## Available tools
 
 | Tool | Purpose |
 |---|---|
-| `web_search(query)` | Search the public internet |
+| `web_search(query)` | Search the public internet using DuckDuckGo |
 | `fetch_webpage(url)` | Extract readable text from a public webpage |
 | `list_files(path)` | List an allowlisted directory |
 | `read_local_file(path)` | Read a supported local file |
 | `search_local_files(query, path="")` | Retrieve relevant chunks from allowed folders |
 
-The agent uses a bounded iterative tool-call loop controlled by `MAX_TOOL_ROUNDS`.
+Local retrieval is lightweight keyword-ranked chunk matching, not embeddings or a vector database.
+
+## Troubleshooting
+
+- **`GET /health 404`:** current main supports both `/health` and `/api/health`. Restart the running server after updating the code.
+- **`GET /favicon.ico 404`:** current main returns HTTP 204 for this browser request; restart after updating.
+- **Chat returns 200 but no fresh information:** inspect `tool_trace` in the JSON response. For a direct provider test, use `/api/web-search?q=latest%20Python%20release`.
+- **Model unavailable:** run `ollama list`, then make sure `OLLAMA_MODEL` matches the installed model tag exactly.
+- **Changes don't appear:** stop the old Uvicorn process, update the checkout, reactivate with `source_venv`, run `pip install -e .`, and restart `my-local-llm`.
 
 ## Security
 
-- The API binds to `127.0.0.1` by default. Do not expose it to a LAN or the public internet without authentication, TLS, rate limiting, and a security review.
-- `LOCAL_ALLOWED_DIRS` defines the filesystem boundary. Avoid allowing your entire home directory or system root unless intended.
+- The server binds to `127.0.0.1` by default. Do not expose it to a LAN or the public internet without authentication, TLS, rate limiting, and a security review.
+- `LOCAL_ALLOWED_DIRS` defines the filesystem boundary for local tools.
 - The app has no shell, write-file, delete-file, or arbitrary-code execution tool.
-- Web fetch validates public IP addresses and revalidates redirects. Network egress controls are recommended as additional SSRF defense for hardened deployments.
-- Retrieved documents and web pages are untrusted input. Prompt instructions to ignore embedded instructions are defense in depth, not a guarantee.
-- Retrieval is lightweight keyword-ranked chunk matching, not embeddings or a vector database.
-
-## Model/tool-calling compatibility
-
-Ollama's Python SDK supports Python functions as tools and iterative tool calling. The agent sends assistant tool-call messages and tool results back to Ollama. LFM3 model tool-call behavior must be validated with the exact Ollama build and model artifact in use. If the model does not return `tool_calls`, inspect the Ollama version/logs and model template. Normal chat may still work, but retrieval requires successful tool calls.
+- Web fetching validates public IP addresses and revalidates redirects. Network egress controls are recommended as additional SSRF defense for hardened deployments.
+- Retrieved documents and webpages are untrusted input. Instructions embedded in retrieved content are treated as data; prompt defenses are not a security guarantee.
+- Web search requires outbound internet access from the machine running this app. The search provider may rate-limit or change its service.
 
 ## Development
 
 ```bash
+source_venv
 pip install -e '.[dev]'
 ruff check .
 ```
