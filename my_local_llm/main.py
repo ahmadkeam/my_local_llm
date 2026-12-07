@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from ollama import ResponseError
 from .agent import LocalAgent
-from .config import HOST, PORT, OLLAMA_MODEL, ALLOWED_DIRS
+from .config import HOST, PORT, OLLAMA_MODEL, OLLAMA_NUM_CTX, ALLOWED_DIRS
 from .web_tools import web_search
 
 app = FastAPI(title="My Local LLM", version="0.1.1", description="Local Ollama agent with web and filesystem tools.")
@@ -34,12 +34,13 @@ def health():
             "status": "ok",
             "ollama_host": "configured",
             "model": OLLAMA_MODEL,
+            "context_window": OLLAMA_NUM_CTX,
             "model_available": OLLAMA_MODEL in models,
             "available_models": models,
             "allowed_directories": [str(p) for p in ALLOWED_DIRS],
         }
     except Exception as exc:
-        return {"status": "error", "model": OLLAMA_MODEL, "detail": str(exc)}
+        return {"status": "error", "model": OLLAMA_MODEL, "context_window": OLLAMA_NUM_CTX, "detail": str(exc)}
 
 @app.get("/api/web-search")
 def web_search_diagnostic(q: str = Query(min_length=2, max_length=500)):
