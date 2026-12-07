@@ -37,7 +37,7 @@ def read_file(path: Path) -> str:
     raise ValueError(f"Unsupported file type: {suffix}")
 
 def chunks(text: str, size: int = 1100, overlap: int = 180) -> Iterable[str]:
-    text = re.sub(r"\\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
     start = 0
     while start < len(text):
         end = min(len(text), start + size)
@@ -47,7 +47,7 @@ def chunks(text: str, size: int = 1100, overlap: int = 180) -> Iterable[str]:
         start = max(start + 1, end - overlap)
 
 def score(query: str, text: str) -> int:
-    terms = {t.lower() for t in re.findall(r"[\\w'-]{3,}", query)}
+    terms = {t.lower() for t in re.findall(r"[\w'-]{3,}", query)}
     body = text.lower()
     return sum(body.count(term) for term in terms)
 
